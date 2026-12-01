@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Foundation
+import SwiftUI
 
 enum SelfTest {
     static func runUnit() -> Int32 {
@@ -188,8 +189,8 @@ enum AudioProbe {
 @MainActor
 private final class LiveProbe {
     private var ready = false
-    private var cue: Cue?
-    private var transcript = ""
+    private var cues: [Cue] = []
+    private var transcript: [String] = []
 
     func run() async {
         let meter = ProbeMeter()
@@ -198,8 +199,8 @@ private final class LiveProbe {
                 guard let self else { return }
                 switch update {
                 case .ready: self.ready = true
-                case .turn(let turn) where turn.side == .customer: self.transcript = turn.text
-                case .cue(let cue, _): self.cue = cue
+                case .turn(let turn) where turn.side == .customer: self.transcript.append(turn.text)
+                case .cue(let cue, _): self.cues.append(cue)
                 case .issue(let message): fputs("\(message)\n", stderr)
                 default: break
                 }
@@ -217,20 +218,16 @@ private final class LiveProbe {
                 meter.record(side, samples)
                 pipeline.accept(side, samples)
             }
-            let sound = Process()
-            sound.executableURL = URL(fileURLWithPath: "/usr/bin/say")
-            sound.arguments = ["-v", "Milena", "Меня волнует внедрение. Кто будет переносить данные?"]
-            try sound.run()
-            for _ in 0..<100 {
-                if cue != nil { break }
-                try await Task.sleep(for: .milliseconds(150))
-            }
+            try await play(
+                "Меня волнует внедрение. Кто будет переносить данные?",
+                expecting: "Зафиксируй, кто перенесёт данные")
+            try await play(
+                "Для меня важна предсказуемость, нужен пошаговый план.",
+                expecting: "Разложи процесс по шагам")
             capture.stop()
             pipeline.stop()
             let signals = meter.report()
-            print("Распознано из системного звука: \(transcript)")
-            print("Подсказка: \(cue?.line ?? "—")")
-            exit(signals && transcript.localizedCaseInsensitiveContains("данн") && cue != nil ? 0 : 3)
+            exit(signals ? 0 : 3)
         } catch {
             capture.stop()
             pipeline.stop()
@@ -238,6 +235,28 @@ private final class LiveProbe {
             exit(2)
         }
     }
+    private func play(_ phrase: String, expecting action: String) async throws {
+        let startTranscript = transcript.count
+        let startCues = cues.count
+        let sound = Process()
+        sound.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        sound.arguments = ["-v", "Milena", phrase]
+        try sound.run()
+        for _ in 0..<100 {
+            if !sound.isRunning, sound.terminationStatus != 0 {
+                throw CallError("Не удалось воспроизвести тестовую фразу.")
+            }
+            if let cue = cues.dropFirst(startCues).first(where: { $0.line == action }), !sound.isRunning {
+                print("Распознано из системного звука: \(transcript.dropFirst(startTranscript).joined(separator: " "))")
+                print("Подсказка: \(cue.line)")
+                return
+            }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        let actual = transcript.dropFirst(startTranscript).joined(separator: " ")
+        throw CallError("Ожидалась команда «\(action)». Распознано: \(actual.isEmpty ? "нет системного звука" : actual)")
+    }
+
 }
 
 private final class ProbeMeter {
@@ -257,5 +276,38 @@ private final class ProbeMeter {
             print("\(side.rawValue): \(frames[side, default: 0]) отсчётов, пик RMS \(peak[side, default: 0])")
         }
         return frames[.mine, default: 0] > 0 && peak[.customer, default: 0] > 0.01
+    }
+}
+
+
+enum UIProbe {
+    static func run() {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        Task { @MainActor in
+            let state = CallState()
+            state.start(demo: true)
+            for _ in 0..<180 {
+                if state.mode == .demo, state.cue?.line == "Зафиксируй, кто перенесёт данные" { break }
+                if state.issue != nil { break }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            guard state.mode == .demo, state.cue?.line == "Зафиксируй, кто перенесёт данные",
+                  state.turns.contains(where: { $0.side == .mine }),
+                  state.turns.contains(where: { $0.side == .customer }) else {
+                fputs("Демо не дошло до финальной команды: \(state.issue ?? "нет расшифровки")\n", stderr)
+                exit(1)
+            }
+            let render = ImageRenderer(content: CallView(state: state))
+            guard let image = render.cgImage, image.width >= 400, image.height >= 200 else {
+                fputs("Окно команды не отрисовалось\n", stderr)
+                exit(1)
+            }
+            state.stop()
+            guard state.mode == .idle, state.cue == nil else { exit(1) }
+            print("PASS запуск демо, обе стороны, карточка и остановка в интерфейсе.")
+            exit(0)
+        }
+        app.run()
     }
 }

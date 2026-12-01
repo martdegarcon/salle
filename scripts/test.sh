@@ -18,11 +18,14 @@ case "${1:-unit}" in
     integration)
         "$app/Contents/MacOS/CallCue" --self-test
         ;;
+    ui)
+        "$app/Contents/MacOS/CallCue" --ui-probe
+        ;;
     live)
         "$app/Contents/MacOS/CallCue" --audio-probe
         ;;
     *)
-        print -u2 "Usage: scripts/test.sh [unit|integration|live]"
+        print -u2 "Usage: scripts/test.sh [unit|integration|ui|live]"
         exit 2
         ;;
 esac

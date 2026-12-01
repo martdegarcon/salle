@@ -248,6 +248,7 @@ enum Boot {
         signal(SIGPIPE, SIG_IGN)
         if CommandLine.arguments.contains("--unit-test") { exit(SelfTest.runUnit()) }
         if CommandLine.arguments.contains("--self-test") { exit(SelfTest.run()) }
+        if CommandLine.arguments.contains("--ui-probe") { UIProbe.run(); return }
         if CommandLine.arguments.contains("--audio-probe") { AudioProbe.run(); return }
         CallCueApp.main()
     }
