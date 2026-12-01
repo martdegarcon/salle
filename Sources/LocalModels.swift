@@ -8,6 +8,7 @@ final class LocalWorker: InferenceWorker {
     private let readFD: Int32
     private let writeFD: Int32
     private let requestTimeout: Double?
+    private var hasTranscribed = false
 
     convenience init(_ executable: String, model: String, requestTimeout: Double? = nil) throws {
         let helperURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(executable)")
@@ -48,7 +49,10 @@ final class LocalWorker: InferenceWorker {
     }
 
     func transcribe(_ samples: [Float]) throws -> String {
-        try request(samples.withUnsafeBytes { Data($0) }, count: samples.count, timeout: requestTimeout ?? 6)
+        let timeout = requestTimeout ?? (hasTranscribed ? 10 : 25)
+        let text = try request(samples.withUnsafeBytes { Data($0) }, count: samples.count, timeout: timeout)
+        hasTranscribed = true
+        return text
     }
 
     func generate(_ prompt: String) throws -> String {

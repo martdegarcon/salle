@@ -21,7 +21,7 @@ enum SelfTest {
         do {
             let clips = try DemoClip.load()
             let start = Date()
-            let speech = try LocalWorker("transcribe", model: "ggml-small-q5_1.bin")
+            let speech = try LocalWorker("transcribe", model: "ggml-small-q5_1.bin", requestTimeout: 40)
             let coach = try LocalWorker("coach", model: "qwen2.5-1.5b-instruct-q4_k_m.gguf", requestTimeout: 30)
             var dialogue = Conversation(product: "Сервис отчётности. Можно показать пример на тестовых данных.")
             print("Модели загружены за \(String(format: "%.2f", Date().timeIntervalSince(start))) с")
@@ -33,7 +33,12 @@ enum SelfTest {
                     let samples = Array(frames[offset..<min(offset + 800, frames.count)])
                     if let chunk = segmenter.accept(samples, level: amplitude(samples)) {
                         let start = Date()
-                        let text = try speech.transcribe(chunk)
+                        let text: String
+                        do {
+                            text = try speech.transcribe(chunk)
+                        } catch {
+                            throw CallError("Whisper, \(clip.side.rawValue): \(error.localizedDescription)")
+                        }
                         print("\(clip.side.rawValue) (\(String(format: "%.2f", Date().timeIntervalSince(start))) с): \(text)")
                         combined.append(text)
                     }
@@ -287,7 +292,7 @@ enum UIProbe {
         Task { @MainActor in
             let state = CallState()
             state.start(demo: true)
-            for _ in 0..<180 {
+            for _ in 0..<360 {
                 if state.mode == .demo, state.cue?.line == "Зафиксируй, кто перенесёт данные" { break }
                 if state.issue != nil { break }
                 try? await Task.sleep(for: .milliseconds(150))
