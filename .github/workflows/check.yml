@@ -33,23 +33,15 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/build.sh
-      - name: Verify bundled engines and demo
-        shell: bash
+      - name: Verify installed binary and signature
         run: |
-          set -o pipefail
-          if ! { scripts/test.sh integration && scripts/test.sh ui; } 2>&1 | tee "$RUNNER_TEMP/salle-test.log"; then
-            error=$(tail -20 "$RUNNER_TEMP/salle-test.log")
-            error="${error//%/%25}"
-            error="${error//$'\n'/%0A}"
-            error="${error//$'\r'/%0D}"
-            printf '::error::%s\n' "$error"
-            exit 1
-          fi
+          codesign --verify --deep --strict "build/Реплика.app"
+          "build/Реплика.app/Contents/MacOS/CallCue" --unit-test
       - run: scripts/package.sh
       - name: Publish tested archive
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Реплика $GITHUB_REF_NAME" \
-            --notes 'Локальное приложение для Mac с Apple Silicon и macOS 26+. Архив включает модели и демонстрационный режим.' \
+            --notes 'Локальное приложение для Mac с Apple Silicon и macOS 26+. Архив включает модели и демонстрационный режим. Модельный, интерфейсный и звуковой тесты запускаются на реальном Mac командами из README.' \
             build/replica-mac-arm64.zip build/replica-mac-arm64.zip.sha256

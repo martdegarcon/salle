@@ -42,7 +42,7 @@ def fetch(directory, item):
     try:
         subprocess.run(
             ["curl", "--fail", "--location", "--silent", "--show-error", "--retry", "2",
-             "--connect-timeout", "15", "--proto", "=https", "-o", str(temporary), url],
+             "--connect-timeout", "15", "--max-time", "600", "--proto", "=https", "-o", str(temporary), url],
             check=True,
         )
         if digest(temporary) != expected:
