@@ -9,14 +9,14 @@ final class LocalWorker: InferenceWorker {
     private let writeFD: Int32
     private let requestTimeout: Double?
 
-    convenience init(_ executable: String, model: String) throws {
+    convenience init(_ executable: String, model: String, requestTimeout: Double? = nil) throws {
         let helperURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(executable)")
         guard let modelURL = Bundle.main.resourceURL?.appendingPathComponent(model),
               FileManager.default.isExecutableFile(atPath: helperURL.path),
               FileManager.default.fileExists(atPath: modelURL.path) else {
             throw CallError("В приложении отсутствуют файлы модели \(executable).")
         }
-        try self.init(executableURL: helperURL, arguments: [modelURL.path])
+        try self.init(executableURL: helperURL, arguments: [modelURL.path], requestTimeout: requestTimeout)
     }
 
     init(executableURL: URL, arguments: [String], startupTimeout: Double = 20,

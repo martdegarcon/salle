@@ -18,14 +18,25 @@ static void answer(struct llama_context *context, const struct llama_model *mode
     struct llama_sampler *sampler = llama_sampler_init_greedy();
     char result[2048] = {0};
     size_t length = 0;
+    int lines = 0;
+    int has_text = 0;
     for (int i = 0; i < 72; i++) {
         llama_token next = llama_sampler_sample(sampler, context, -1);
         if (llama_vocab_is_eog(vocab, next)) break;
         char piece[256];
         int bytes = llama_token_to_piece(vocab, next, piece, sizeof(piece), 0, false);
         if (bytes < 0 || length + (size_t) bytes >= sizeof(result)) break;
-        memcpy(result + length, piece, bytes);
-        length += bytes;
+        for (int j = 0; j < bytes; j++) {
+            if (piece[j] == '\n') {
+                if (has_text) lines++;
+                has_text = 0;
+                if (lines == 2) break;
+            } else if (piece[j] != '\r' && piece[j] != ' ') {
+                has_text = 1;
+            }
+            result[length++] = piece[j];
+        }
+        if (lines == 2) break;
         if (llama_decode(context, llama_batch_get_one(&next, 1))) break;
     }
     llama_sampler_free(sampler);

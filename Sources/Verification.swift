@@ -22,7 +22,7 @@ enum SelfTest {
             let clips = try DemoClip.load()
             let start = Date()
             let speech = try LocalWorker("transcribe", model: "ggml-small-q5_1.bin")
-            let coach = try LocalWorker("coach", model: "qwen2.5-1.5b-instruct-q4_k_m.gguf")
+            let coach = try LocalWorker("coach", model: "qwen2.5-1.5b-instruct-q4_k_m.gguf", requestTimeout: 30)
             var dialogue = Conversation(product: "Сервис отчётности. Можно показать пример на тестовых данных.")
             print("Модели загружены за \(String(format: "%.2f", Date().timeIntervalSince(start))) с")
             for clip in clips {

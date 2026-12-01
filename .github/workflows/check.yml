@@ -33,8 +33,18 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/build.sh
-      - run: scripts/test.sh integration
-      - run: scripts/test.sh ui
+      - name: Verify bundled engines and demo
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! { scripts/test.sh integration && scripts/test.sh ui; } 2>&1 | tee "$RUNNER_TEMP/salle-test.log"; then
+            error=$(tail -20 "$RUNNER_TEMP/salle-test.log")
+            error="${error//%/%25}"
+            error="${error//$'\n'/%0A}"
+            error="${error//$'\r'/%0D}"
+            printf '::error::%s\n' "$error"
+            exit 1
+          fi
       - run: scripts/package.sh
       - name: Publish tested archive
         env:
