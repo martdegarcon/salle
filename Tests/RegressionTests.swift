@@ -9,7 +9,8 @@ enum RegressionTests {
             ("пустые и неподходящие аудиобуферы", invalidTapBuffers),
             ("разделение реплик, эхо и окно истории", conversationHistory),
             ("акценты по возражениям и готовность", objections),
-            ("фильтрация вывода модели", modelOutput)
+            ("фильтрация вывода модели", modelOutput),
+            ("протокол процесса, завершение и тайм-аут", workerProtocol)
         ]
         for (name, test) in tests {
             try test()
@@ -118,6 +119,27 @@ enum RegressionTests {
         try require(conversation.takePriorityCue()?.topic == "Дата старта", "Готовность пропущена")
     }
 
+    private static func workerProtocol() throws {
+        let executable = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
+        func worker(_ mode: String, timeout: Double = 2) throws -> LocalWorker {
+            try LocalWorker(executableURL: executable, arguments: ["--test-worker", mode],
+                            startupTimeout: 3, requestTimeout: timeout)
+        }
+        let echo = try worker("echo")
+        let reply = try echo.generate("Тест")
+        try require(reply == "Тест", "Ответ процесса потерялся")
+        for (mode, expected) in [("hang", "вовремя"), ("exit", "связь"), ("corrupt", "повреждённый")] {
+            do {
+                _ = try worker(mode, timeout: mode == "hang" ? 0.15 : 2).generate("Тест")
+                throw CallError("Протокол принял ошибочный ответ режима \(mode)")
+            } catch {
+                let message = error.localizedDescription
+                try require(message.localizedCaseInsensitiveContains(expected) ||
+                            (mode == "exit" && message.contains("завершилась")), "Неожиданная ошибка: \(message)")
+            }
+        }
+    }
+
     private static func modelOutput() throws {
         var conversation = Conversation(product: "")
         _ = conversation.add(side: .customer, text: "Цена слишком высокая")
@@ -125,6 +147,39 @@ enum RegressionTests {
                     "Корректная подсказка отброшена")
         for output in ["", "Можно ли начать?", "Уточни: цена", "Спроси, какой максимальный предел бюджета согласован на это внедрение"] {
             try require(conversation.cue(from: output).topic == "Предел бюджета", "Некорректная подсказка принята")
+        }
+    }
+}
+
+
+enum WorkerFixture {
+    static func run(_ mode: String) -> Int32 {
+        let input = FileHandle.standardInput
+        let output = FileHandle.standardOutput
+        func encodeLength(_ count: UInt32) -> Data {
+            var value = count.littleEndian
+            return withUnsafeBytes(of: &value) { Data($0) }
+        }
+        do {
+            try output.write(contentsOf: encodeLength(5) + Data("ready".utf8))
+            guard let header = try input.read(upToCount: 4), header.count == 4 else { return 2 }
+            let length = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian })
+            guard (1...1024).contains(length), let data = try input.read(upToCount: length),
+                  data.count == length else { return 2 }
+            switch mode {
+            case "echo":
+                try output.write(contentsOf: encodeLength(UInt32(data.count)))
+                for byte in data { try output.write(contentsOf: Data([byte])) }
+            case "corrupt":
+                try output.write(contentsOf: encodeLength(65_536))
+            case "hang":
+                Thread.sleep(forTimeInterval: 1)
+            default:
+                break
+            }
+            return 0
+        } catch {
+            return 2
         }
     }
 }

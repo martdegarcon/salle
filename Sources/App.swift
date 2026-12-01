@@ -246,6 +246,9 @@ struct ContextView: View {
 enum Boot {
     static func main() {
         signal(SIGPIPE, SIG_IGN)
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--test-worker" {
+            exit(WorkerFixture.run(CommandLine.arguments[2]))
+        }
         if CommandLine.arguments.contains("--unit-test") { exit(SelfTest.runUnit()) }
         if CommandLine.arguments.contains("--self-test") { exit(SelfTest.run()) }
         if CommandLine.arguments.contains("--ui-probe") { UIProbe.run(); return }

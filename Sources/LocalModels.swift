@@ -7,14 +7,21 @@ final class LocalWorker: InferenceWorker {
     private let output = Pipe()
     private let readFD: Int32
     private let writeFD: Int32
+    private let requestTimeout: Double?
 
-    init(_ executable: String, model: String) throws {
+    convenience init(_ executable: String, model: String) throws {
         let helperURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(executable)")
         guard let modelURL = Bundle.main.resourceURL?.appendingPathComponent(model),
               FileManager.default.isExecutableFile(atPath: helperURL.path),
               FileManager.default.fileExists(atPath: modelURL.path) else {
             throw CallError("В приложении отсутствуют файлы модели \(executable).")
         }
+        try self.init(executableURL: helperURL, arguments: [modelURL.path])
+    }
+
+    init(executableURL: URL, arguments: [String], startupTimeout: Double = 20,
+         requestTimeout: Double? = nil) throws {
+        self.requestTimeout = requestTimeout
         readFD = output.fileHandleForReading.fileDescriptor
         writeFD = input.fileHandleForWriting.fileDescriptor
         for fd in [readFD, writeFD] {
@@ -22,8 +29,8 @@ final class LocalWorker: InferenceWorker {
                 throw CallError("Не удалось настроить связь с локальной моделью.")
             }
         }
-        process.executableURL = helperURL
-        process.arguments = [modelURL.path]
+        process.executableURL = executableURL
+        process.arguments = arguments
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -31,7 +38,7 @@ final class LocalWorker: InferenceWorker {
         do {
             try input.fileHandleForReading.close()
             try output.fileHandleForWriting.close()
-            guard try response(deadline: .now() + 20) == "ready" else {
+            guard try response(deadline: .now() + startupTimeout) == "ready" else {
                 throw CallError("Не удалось запустить локальную модель.")
             }
         } catch {
@@ -41,12 +48,12 @@ final class LocalWorker: InferenceWorker {
     }
 
     func transcribe(_ samples: [Float]) throws -> String {
-        try request(samples.withUnsafeBytes { Data($0) }, count: samples.count, timeout: 6)
+        try request(samples.withUnsafeBytes { Data($0) }, count: samples.count, timeout: requestTimeout ?? 6)
     }
 
     func generate(_ prompt: String) throws -> String {
         let data = Data(prompt.utf8)
-        return try request(data, count: data.count, timeout: 5)
+        return try request(data, count: data.count, timeout: requestTimeout ?? 5)
     }
 
     private func request(_ bytes: Data, count: Int, timeout: Double) throws -> String {
